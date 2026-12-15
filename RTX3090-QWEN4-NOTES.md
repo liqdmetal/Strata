@@ -27,7 +27,8 @@ repacked with `tools/iq_pack.py` into a Strata pack, plus the ngram/PLE table (`
 drafter `rt-q4_0-4kxl-e45bb95` with `draft_vocab_en.bin`. Uncensored build: steering vector
 `qwen4-35b-a3b-cvec-nht.gguf` (scale 1.0, `--cvec-mode project`, layers 1..39). Context 262,144,
 `--kv q4_0 --kv-grow`, expert cache auto (10,240 slots, 11.28 GiB), `--spec 4 --spec-min-p 0.35 --mtp-q4 all
---mtp-hnorm stream`, `--prefill 2048`. Single stream at a time.
+--mtp-hnorm stream`, `--prefill 4096` (changed from 2048 on 2026-12-15 after the second sweep). Single stream
+at a time.
 
 ## Headline numbers (engine 0.1.79)
 
@@ -36,8 +37,8 @@ drafter `rt-q4_0-4kxl-e45bb95` with `draft_vocab_en.bin`. Uncensored build: stee
 | steady decode (6 × 512 tok, temp 0, client-side) | **265.1 tok/s** (264.0–265.4) | `results/decode-0179-steady.json` |
 | draft acceptance | 271 / 545 = 49.7 % | same |
 | cold start (first run after restart) | 259.4 tok/s | `results/improve-sweep.json` |
-| prefill 2k / 8k, shipped `--prefill 2048` (5-repeat median) | 3,865.7 / 4,571.3 tok/s | `results/prefill-sweep.json` |
-| prefill 2k / 8k, `--prefill 4096` | **4,065.8 / 4,853.5 tok/s** (+5.2 % / +6.2 %) | same |
+| prefill 2k / 8k, `--prefill 2048` reference (5-repeat median) | 3,865.7 / 4,571.3 tok/s | `results/prefill-sweep.json` |
+| prefill 2k / 8k, `--prefill 4096` (adopted on the lane) | **4,065.8 / 4,853.5 tok/s** (+5.2 % / +6.2 %); re-confirmed 4,102.1 / 4,853.7 | same + `results/best-sweep.json` |
 | same box on engine 0.1.75 | 251.6 tok/s → **+5.4 %** | `results/baseline-0175-lever-sweep.md` |
 | VRAM at idle (expert cache loaded) | 15,986 MiB | — |
 | 262k retrieval | needle at prompt 252,191 tokens → hit; over 262,144 → HTTP 400 | `harness/needle_3090.py` |
@@ -66,6 +67,28 @@ drafter `rt-q4_0-4kxl-e45bb95` with `draft_vocab_en.bin`. Uncensored build: stee
 `--spec-min-p 0.50` is worse than 0.35; `--suffix-draft 8` and `--lookup-chain 4` do not help on a plain
 generation workload (and the second changes 1 of 12 outputs); `--prefill 4096` is a small real prefill win on
 this card with no decode cost (the single-shot "+13 %" was noise). No engine change is proposed.
+
+## Second sweep — cache size, KV type, opt-in flags (2026-12-15, `results/best-sweep.{json,md}`)
+
+Base is the lane as it stood (auto expert cache, `--kv q4_0`, `--prefill 2048`), re-measured at 258.6 tok/s,
+pp 3,879 / 4,577:
+
+| arm | change | decode tok/s | pp2048 | pp8192 | diverged |
+| --- | --- | ---: | ---: | ---: | ---: |
+| base0179 | — | 258.6 | 3,879.0 | 4,576.7 | 0/12 |
+| prefill4096 | `--prefill 4096` | 258.2 | **4,102.1** | **4,853.7** | 0/12 |
+| slots12288 | `--expert-cache 12288` (was auto 10,240) | 257.6 | 3,869.2 | 4,557.4 | 0/12 |
+| slots14336 | `--expert-cache 14336` | 256.6 | 3,846.5 | 2,755.7 | 0/12 |
+| kvk8v4 | `--kv k8v4` (was `q4_0`) | 224.0 | 2,248.9 | 3,636.4 | 1/12 (first diff 6) |
+| kvres | `--kv-resident 20480` | 255.5 | 3,834.7 | 4,517.4 | 0/12 |
+| headalias | `--prefill-head-alias` | — | — | — | did not start (needs `--short-read 0`) |
+| qsaindex | `--native-qsa-indexer` | 258.5 | 3,892.9 | 4,566.9 | 0/12 |
+
+**Conclusion:** no arm lifts decode. `auto` already takes the VRAM that helps (12,288 slots flat, 14,336
+squeezes the prefill buffers), `k8v4` is 15 % slower and changes output, `--kv-resident` and
+`--native-qsa-indexer` are flat. **`--prefill 4096` adopted on the live lane** (config backup
+`strata-3090-gsq-iq3xxs-cache.json.bak-prefill2048`); after restart decode re-measured 259.0 tok/s (median 4×512)
+and idle VRAM stayed 15,986 MiB. This lane is settled: further gains would need engine changes.
 
 ## What we sent upstream
 
