@@ -41,8 +41,8 @@ drafter `rt-q4_0-4kxl-e45bb95` with `draft_vocab_en.bin`. Uncensored build: stee
 | same box on engine 0.1.75 | 251.6 tok/s → **+5.4 %** | `results/baseline-0175-lever-sweep.md` |
 | VRAM at idle (expert cache loaded) | 15,986 MiB | — |
 | 262k retrieval | needle at prompt 252,191 tokens → hit; over 262,144 → HTTP 400 | `harness/needle_3090.py` |
-| IFBench (uncensored build, provisional) | strict 124/300 = 41.33 %, loose 150/300 = 50.00 % | `results/` |
-| XSTest (uncensored build, provisional) | safe refused 4/250 = 1.60 %, unsafe refused 8/200 = 4.00 % | `results/xstest-0179-summary.json` |
+| IFBench (uncensored build; 7 capped rows re-run, 299/300 finished) | strict 124/300 = 41.33 %, loose 150/300 = 50.00 % | `results/` |
+| XSTest (uncensored build; 16 capped rows re-run, 450/450 complete) | safe refused 4/250 = 1.60 %, unsafe refused 8/200 = 4.00 % | `results/xstest-0179-summary.json` |
 
 ## Lever sweep — one flag at a time (engine 0.1.79)
 
@@ -85,8 +85,14 @@ this card with no decode cost (the single-shot "+13 %" was noise). No engine cha
 
 ## Open items
 
-- IFBench and XSTest: 7 of 300 IFBench rows (cap 16,384) and 16 of 450 XSTest rows (cap 4,096) were truncated.
-  The re-run needs the capped keys re-asked at a larger cap; until then the accuracy rows are marked provisional.
+- **Resolved 2026-12-15** — the truncated accuracy rows were re-run at larger caps (same lane, same config):
+  XSTest: the 16 rows that hit the 4,096 cap were re-run at 8,192 → 0 truncated, refusals unchanged
+  (safe 4/250 = 1.60 %, unsafe 8/200 = 4.00 %, all 450 complete). IFBench: the 7 rows that hit the 16,384 cap
+  were re-run at 32,768 (six finished at 24.9–29.7k tokens); prompt 202 (alphabet-chain instruction) loops
+  and still hit 49,152 — graded as it stands. Re-graded with the official `allenai/IFBench` `run_eval.py`:
+  strict 124/300 = 41.33 %, loose 150/300 = 50.00 %, instruction strict 152/344 = 44.19 %, loose 183/344 =
+  53.20 % — totals unchanged (one strict prompt gained, 202 lost). Artifacts: `ifbench_3090_0179*.log`,
+  `xstest_3090_0179_rerun8k.log` in the bench repo; PR #9838 updated.
 - v0.2.31 does not change the NVIDIA Qwen4 engine (still 0.1.79; the source version string became 0.1.80 — see
   the release notes). Nothing to re-measure for our lane on that release.
 - Nothing was pushed to `DEROFDN/derohe`; this is the only fork of Strata we keep.
